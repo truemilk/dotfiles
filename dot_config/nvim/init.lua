@@ -27,7 +27,6 @@ Config.now_if_args = vim.fn.argc(-1) > 0 and Config.now or Config.later
 
 vim.g.mapleader = ' '
 
-vim.o.clipboard   = 'unnamedplus'
 vim.o.mouse       = 'a'
 vim.o.mousescroll = 'ver:25,hor:6'
 vim.o.switchbuf   = 'usetab'
@@ -66,11 +65,9 @@ vim.o.foldmethod  = 'indent'
 vim.o.foldnestmax = 10
 vim.o.foldtext    = ''
 
-vim.o.autoindent    = true
 vim.o.expandtab     = true
 vim.o.formatoptions = 'rqnl1j'
 vim.o.ignorecase    = true
-vim.o.incsearch     = true
 vim.o.infercase     = true
 vim.o.shiftwidth    = 2
 vim.o.smartcase     = true
@@ -285,8 +282,6 @@ now(function()
       return not (ext3_blocklist[ext:sub(-3)] or ext4_blocklist[ext:sub(-4)])
     end,
   })
-
-  later(MiniIcons.mock_nvim_web_devicons)
 
   later(MiniIcons.tweak_lsp_kind)
 end)
@@ -504,23 +499,27 @@ now_if_args(function()
     'bash',
     'dockerfile',
   }
-  local isnt_installed = function(lang)
-    return #vim.api.nvim_get_runtime_file('parser/' .. lang .. '.*', false) == 0
+  -- One runtimepath scan instead of one per language
+  local installed = {}
+  for _, path in ipairs(vim.api.nvim_get_runtime_file('parser/*', true)) do
+    installed[vim.fn.fnamemodify(path, ':t:r')] = true
   end
-  local to_install = vim.tbl_filter(isnt_installed, languages)
+  local to_install = vim.tbl_filter(function(l) return not installed[l] end, languages)
   if #to_install > 0 then require('nvim-treesitter').install(to_install) end
 
-  local filetypes = {}
-  for _, lang in ipairs(languages) do
-    for _, ft in ipairs(vim.treesitter.language.get_filetypes(lang)) do
-      table.insert(filetypes, ft)
-    end
-  end
+  -- Resolve filetype -> language when a buffer opens, not here: during startup
+  -- nvim-treesitter's plugin/filetypes.lua (sh -> bash, jsonc -> json, ...)
+  -- hasn't been sourced yet, so precomputing the list misses those filetypes
+  local wanted = {}
+  for _, lang in ipairs(languages) do wanted[lang] = true end
   local ts_start = function(ev)
-    vim.treesitter.start(ev.buf)
+    local lang = vim.treesitter.language.get_lang(ev.match)
+    if not (lang and wanted[lang]) then return end
+    -- pcall: parser may still be installing (async) on first launch
+    if not pcall(vim.treesitter.start, ev.buf, lang) then return end
     vim.cmd('setlocal foldmethod=expr foldexpr=v:lua.vim.treesitter.foldexpr()')
   end
-  Config.new_autocmd('FileType', filetypes, ts_start, 'Start tree-sitter')
+  Config.new_autocmd('FileType', '*', ts_start, 'Start tree-sitter')
 end)
 
 now_if_args(function()
