@@ -1,8 +1,8 @@
 # PATH and mise activation live in conf.d/00-path.fish, which runs before this file.
 # Order: ~/bin → ~/.local/bin → mise → ~/.cargo/bin → Homebrew → system.
 
-if type -q hx
-    set -gx EDITOR hx
+if type -q nvim
+    set -gx EDITOR nvim
 else
     set -gx EDITOR vim
 end

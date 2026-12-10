@@ -1,12 +1,16 @@
--- init.lua: a basic single-file config for Neovim 0.12+
+-- init.lua: a basic single-file config for Neovim 0.13+
 --
 -- Plugins use Neovim's built-in manager, vim.pack:
---   :lua vim.pack.update()   check for updates (review, then :write to apply)
+--   :packupdate        check for updates (review, then :write to apply)
+--   :packdel {name}    delete a plugin after removing it from vim.pack.add()
 -- Installed plugin versions are recorded in nvim-pack-lock.json next to this
 -- file. Commit it if you keep your config in git.
 --
 -- Language servers are NOT installed by this config. Keep these on your PATH:
 --   lua-language-server, gopls, rust-analyzer, terraform-ls
+
+-- Cache compiled Lua modules for faster startup. Keep this before any require().
+vim.loader.enable()
 
 -- Leader keys must be set before any mapping that uses them.
 vim.g.mapleader = ' '
@@ -25,10 +29,11 @@ vim.o.relativenumber = true -- distance on every other line
 vim.o.signcolumn = 'yes' -- always show the gutter so text doesn't shift
 vim.o.cursorline = true
 vim.o.scrolloff = 8 -- keep 8 lines visible above/below the cursor
+vim.o.scrolloffpad = 1 -- ...and keep the cursor centered at the end of the file
 vim.o.wrap = false
 vim.o.winborder = 'rounded' -- border for floating windows (hover, diagnostics)
 vim.o.list = true
-vim.opt.listchars = { tab = '» ', trail = '·', nbsp = '␣' }
+vim.o.listchars = { tab = '» ', trail = '·', nbsp = '␣' }
 
 -- Editing
 vim.o.expandtab = true -- 4-space indent by default; filetype plugins
@@ -42,22 +47,21 @@ vim.o.undofile = true -- keep undo history after closing a file
 vim.o.swapfile = false
 vim.o.splitright = true
 vim.o.splitbelow = true
+vim.o.switchbuf = 'useopen,uselast' -- jumps (incl. LSP gd) reuse a window already showing the file
 vim.o.confirm = true -- ask to save instead of failing on :q
 vim.o.updatetime = 250
 vim.o.inccommand = 'split' -- live preview of :substitute
+vim.o.foldlevelstart = 99 -- open files unfolded (folds come from Treesitter)
 
 --------------------------------------------------------------------------------
 -- Keymaps
 --------------------------------------------------------------------------------
 
-map('n', '<Esc>', '<cmd>nohlsearch<cr>', { desc = 'Clear search highlight' })
+-- <Esc> also clears multicursors (placed with Q), like the default <C-l>.
+map('n', '<Esc>',
+  '<Cmd>nohlsearch|call nvim_buf_clear_namespace(0, nvim_create_namespace("nvim.multicursor"), 0, -1)<CR>',
+  { desc = 'Clear search highlight and multicursors' })
 map('n', '<leader>w', '<cmd>write<cr>', { desc = 'Save file' })
-
--- Move between windows
-map('n', '<C-h>', '<C-w>h', { desc = 'Window left' })
-map('n', '<C-j>', '<C-w>j', { desc = 'Window down' })
-map('n', '<C-k>', '<C-w>k', { desc = 'Window up' })
-map('n', '<C-l>', '<C-w>l', { desc = 'Window right' })
 
 -- Move selected lines down/up and re-indent them
 map('x', 'J', ":move '>+1<cr>gv=gv", { silent = true, desc = 'Move selection down' })
@@ -73,10 +77,10 @@ map('n', 'N', 'Nzzzv', { desc = 'Previous match' })
 -- Autocommands
 --------------------------------------------------------------------------------
 
-vim.api.nvim_create_autocmd('TextYankPost', {
+vim.api.nvim_create_autocmd({ 'TextYankPost', 'TextPutPost' }, {
   group = group,
-  desc = 'Briefly highlight yanked text',
-  callback = function() vim.hl.on_yank() end,
+  desc = 'Briefly highlight yanked and pasted text',
+  callback = function() vim.hl.hl_op() end,
 })
 
 -- .tf files get 2-space indent from Neovim's terraform filetype plugin;
@@ -111,7 +115,7 @@ local function gh(repo) return 'https://github.com/' .. repo end
 
 -- On first start this asks for confirmation, then clones everything.
 vim.pack.add({
-  gh('EdenEast/nightfox.nvim'), -- colorschemes, including carbonfox
+  gh('EdenEast/nightfox.nvim'), -- colorscheme
   gh('nvim-mini/mini.icons'),
   gh('stevearc/oil.nvim'),
   gh('ibhagwan/fzf-lua'),
@@ -128,13 +132,7 @@ vim.cmd.colorscheme('carbonfox')
 require('mini.icons').setup()
 
 -- File explorer: edit directories like buffers. Save with :w to apply changes.
-require('oil').setup({
-  keymaps = {
-    -- Let <C-h>/<C-l> move between windows here too (split with <C-s> instead)
-    ['<C-h>'] = false,
-    ['<C-l>'] = false,
-  },
-})
+require('oil').setup()
 map('n', '-', '<cmd>Oil<cr>', { desc = 'Open parent directory' })
 
 -- Fuzzy finder
@@ -147,10 +145,15 @@ map('n', '<leader>sw', fzf.grep_cword, { desc = 'Search word under cursor' })
 map('n', '<leader>sh', fzf.helptags, { desc = 'Search help' })
 map('n', '<leader>sd', fzf.diagnostics_workspace, { desc = 'Search diagnostics' })
 map('n', '<leader>sr', fzf.resume, { desc = 'Resume last search' })
+map('n', '<leader>s.', fzf.oldfiles, { desc = 'Search recent files' })
+map('n', '<leader>sk', fzf.keymaps, { desc = 'Search keymaps' })
+map('n', '<leader>ss', fzf.lsp_document_symbols, { desc = 'Search document symbols' })
+map('n', '<leader>sS', fzf.lsp_live_workspace_symbols, { desc = 'Search workspace symbols' })
+map('n', '<leader>/', fzf.blines, { desc = 'Search current buffer' })
 map('n', '<leader><leader>', fzf.buffers, { desc = 'Open buffers' })
 
 -- Treesitter: install parsers (compiled in the background, already-installed
--- ones are skipped), then use them for highlighting and indentation.
+-- ones are skipped), then use them for highlighting, indentation and folds.
 require('nvim-treesitter').install({
   'bash', 'go', 'gomod', 'gosum', 'gowork', 'hcl', 'json', 'lua', 'luadoc',
   'markdown', 'markdown_inline', 'query', 'rust', 'terraform', 'toml', 'vim',
@@ -163,7 +166,13 @@ vim.api.nvim_create_autocmd('FileType', {
     local lang = vim.treesitter.language.get_lang(ev.match)
     if not lang or not pcall(vim.treesitter.start, ev.buf, lang) then return end
     if vim.treesitter.query.get(lang, 'indents') then
-      vim.bo[ev.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+      vim.bo[ev.buf].indentexpr = require('nvim-treesitter').indentexpr
+    end
+    -- Fold options are window-local. Skip buffers loaded in the background
+    -- (e.g. fzf previews) so the options don't land on the wrong window.
+    if vim.api.nvim_get_current_buf() == ev.buf then
+      vim.wo[0][0].foldmethod = 'expr'
+      vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
     end
   end,
 })
@@ -172,17 +181,23 @@ vim.api.nvim_create_autocmd('FileType', {
 require('gitsigns').setup({
   on_attach = function(buf)
     local gs = require('gitsigns')
-    local function bmap(lhs, rhs, desc) map('n', lhs, rhs, { buffer = buf, desc = desc }) end
-    bmap(']c', function()
+    local function bmap(mode, lhs, rhs, desc) map(mode, lhs, rhs, { buffer = buf, desc = desc }) end
+    local function selection() return { vim.fn.line('.'), vim.fn.line('v') } end
+    bmap('n', ']c', function()
       if vim.wo.diff then vim.cmd.normal({ ']c', bang = true }) else gs.nav_hunk('next') end
     end, 'Next git hunk')
-    bmap('[c', function()
+    bmap('n', '[c', function()
       if vim.wo.diff then vim.cmd.normal({ '[c', bang = true }) else gs.nav_hunk('prev') end
     end, 'Previous git hunk')
-    bmap('<leader>hp', gs.preview_hunk, 'Preview hunk')
-    bmap('<leader>hs', gs.stage_hunk, 'Stage hunk')
-    bmap('<leader>hr', gs.reset_hunk, 'Reset hunk')
-    bmap('<leader>hb', gs.blame_line, 'Blame line')
+    bmap('n', '<leader>hp', gs.preview_hunk, 'Preview hunk')
+    bmap('n', '<leader>hs', gs.stage_hunk, 'Stage/unstage hunk') -- on a staged hunk, unstages it
+    bmap('n', '<leader>hr', gs.reset_hunk, 'Reset hunk')
+    bmap('x', '<leader>hs', function() gs.stage_hunk(selection()) end, 'Stage selected lines')
+    bmap('x', '<leader>hr', function() gs.reset_hunk(selection()) end, 'Reset selected lines')
+    bmap('n', '<leader>hS', gs.stage_buffer, 'Stage buffer')
+    bmap('n', '<leader>hd', gs.diffthis, 'Diff against index')
+    bmap('n', '<leader>hb', gs.blame_line, 'Blame line')
+    bmap({ 'o', 'x' }, 'ih', gs.select_hunk, 'Git hunk') -- e.g. dih, yih, vih
   end,
 })
 
@@ -191,7 +206,7 @@ local wk = require('which-key')
 wk.setup()
 wk.add({
   { '<leader>s', group = 'search' },
-  { '<leader>h', group = 'git hunk' },
+  { '<leader>h', group = 'git hunk', mode = { 'n', 'x' } },
 })
 
 --------------------------------------------------------------------------------
@@ -199,26 +214,33 @@ wk.add({
 --------------------------------------------------------------------------------
 
 -- Teach lua_ls about the Neovim API (so `vim` isn't an undefined global).
--- Note: this applies to every Lua project, not just this config.
+-- Skipped for other projects that have their own .luarc.json(c), so their
+-- settings win. Pattern from nvim-lspconfig's lsp/lua_ls.lua.
 vim.lsp.config('lua_ls', {
-  settings = {
-    Lua = {
-      runtime = { version = 'LuaJIT' },
+  on_init = function(client)
+    local root = client.workspace_folders and client.workspace_folders[1].name
+    if root and root ~= vim.fn.stdpath('config')
+        and (vim.uv.fs_stat(root .. '/.luarc.json') or vim.uv.fs_stat(root .. '/.luarc.jsonc')) then
+      return
+    end
+    client.config.settings.Lua = vim.tbl_deep_extend('force', client.config.settings.Lua, {
+      runtime = { version = 'LuaJIT', path = { 'lua/?.lua', 'lua/?/init.lua' } },
       workspace = { checkThirdParty = false, library = { vim.env.VIMRUNTIME } },
-    },
-  },
+    })
+  end,
+  settings = { Lua = {} },
 })
 
 vim.lsp.enable({ 'lua_ls', 'gopls', 'rust_analyzer', 'terraformls' })
 
 vim.diagnostic.config({
-  virtual_text = true, -- message at the end of the line
+  virtual_text = { current_line = true }, -- message at the end of the cursor line only
   severity_sort = true, -- errors before warnings
   float = { source = 'if_many' },
 })
 
 -- Completion popup: <C-n>/<C-p> to move, <C-y> to accept, <C-e> to dismiss.
-vim.opt.completeopt = { 'menuone', 'noselect', 'popup', 'fuzzy' }
+vim.o.completeopt = { 'menuone', 'noselect', 'popup', 'fuzzy' }
 
 -- Neovim already maps (when a server is attached):
 --   K hover · grn rename · gra code action · grr references · gri implementation
@@ -231,6 +253,10 @@ vim.api.nvim_create_autocmd('LspAttach', {
   callback = function(ev)
     local client = assert(vim.lsp.get_client_by_id(ev.data.client_id))
     map('n', 'gd', vim.lsp.buf.definition, { buffer = ev.buf, desc = 'Go to definition' })
+
+    -- Use the project root as this buffer's working directory (only while
+    -- it's focused), so fzf, :! and :terminal run from the project root.
+    if client.root_dir then vim.cmd.bcd(client.root_dir) end
 
     if client:supports_method('textDocument/completion') then
       -- Built-in autotrigger only fires on the server's trigger characters
