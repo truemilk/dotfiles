@@ -54,4 +54,5 @@ rex.bind("ctrl+cmd+r>s", "session.rename")
 rex.bind("ctrl+cmd+r>t", "client.tab.rename")
 rex.bind("ctrl+cmd+r>p", "pane.rename")
 
-rex.bind("ctrl+cmd+m>p>t", "pane.move_to_tab")
+rex.bind("ctrl+cmd+m>t", "pane.move_to_tab")
+rex.bind("ctrl+cmd+m>n", "pane.move_to_new_tab")

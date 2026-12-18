@@ -37,7 +37,7 @@
 
 [user]
     name = Ivan Giacomelli
-	email = ivan.giacomelli@lorum.com
+	email = ivan@nopsled.it
     signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFgidANFo/VdM+CDNgwp+xympHpbTj+iyQuzYPeu02x4
 
 [includeIf "hasconfig:remote.*.url:git@github.com:fusebank/*"]

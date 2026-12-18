@@ -7,7 +7,7 @@
 -- file. Commit it if you keep your config in git.
 --
 -- Language servers are NOT installed by this config. Keep these on your PATH:
---   lua-language-server, gopls, rust-analyzer, terraform-ls
+--   lua-language-server, gopls, rust-analyzer, terraform-ls, ty, ruff
 
 -- Cache compiled Lua modules for faster startup. Keep this before any require().
 vim.loader.enable()
@@ -58,10 +58,14 @@ vim.o.foldlevelstart = 99 -- open files unfolded (folds come from Treesitter)
 --------------------------------------------------------------------------------
 
 -- <Esc> also clears multicursors (placed with Q), like the default <C-l>.
+-- The trailing <Esc> passes a real Esc on, so plugins watching for it
+-- (flash clears its f/t highlights) still see one.
 map('n', '<Esc>',
-  '<Cmd>nohlsearch|call nvim_buf_clear_namespace(0, nvim_create_namespace("nvim.multicursor"), 0, -1)<CR>',
+  '<Cmd>nohlsearch|call nvim_buf_clear_namespace(0, nvim_create_namespace("nvim.multicursor"), 0, -1)<CR><Esc>',
   { desc = 'Clear search highlight and multicursors' })
-map('n', '<leader>w', '<cmd>write<cr>', { desc = 'Save file' })
+map('n', '<leader>w', '<cmd>write<cr>', { desc = 'Save' })
+map('n', '<leader>r', '<cmd>restart<cr>', { desc = 'Restart' })
+map('n', '<leader>q', '<cmd>quitall<cr>', { desc = 'Quit' }) -- 'confirm' asks about unsaved changes
 
 -- Move selected lines down/up and re-indent them
 map('x', 'J', ":move '>+1<cr>gv=gv", { silent = true, desc = 'Move selection down' })
@@ -115,25 +119,28 @@ local function gh(repo) return 'https://github.com/' .. repo end
 
 -- On first start this asks for confirmation, then clones everything.
 vim.pack.add({
-  gh('EdenEast/nightfox.nvim'), -- colorscheme
   gh('nvim-mini/mini.icons'),
   gh('stevearc/oil.nvim'),
   gh('ibhagwan/fzf-lua'),
   { src = gh('nvim-treesitter/nvim-treesitter'), version = 'main' },
   gh('lewis6991/gitsigns.nvim'),
   gh('folke/which-key.nvim'),
+  gh('folke/flash.nvim'),
   gh('neovim/nvim-lspconfig'), -- server definitions only (cmd, filetypes, root)
 })
-
--- Colorscheme
-vim.cmd.colorscheme('carbonfox')
 
 -- Icons (requires a Nerd Font in your terminal)
 require('mini.icons').setup()
 
 -- File explorer: edit directories like buffers. Save with :w to apply changes.
-require('oil').setup()
-map('n', '-', '<cmd>Oil<cr>', { desc = 'Open parent directory' })
+-- Inside Oil: <CR> open, <BS> up a directory, <C-c> close, g? all keys.
+require('oil').setup({
+  keymaps = {
+    ['<BS>'] = { 'actions.parent', mode = 'n' },
+    ['-'] = false, -- give - back its normal Vim meaning
+  },
+})
+map('n', '<leader>o', '<cmd>Oil<cr>', { desc = 'Open file explorer' })
 
 -- Fuzzy finder
 local fzf = require('fzf-lua')
@@ -152,12 +159,21 @@ map('n', '<leader>sS', fzf.lsp_live_workspace_symbols, { desc = 'Search workspac
 map('n', '<leader>/', fzf.blines, { desc = 'Search current buffer' })
 map('n', '<leader><leader>', fzf.buffers, { desc = 'Open buffers' })
 
+-- Jump: s, then the first letter of a word, then the label shown on it.
+-- Also works after an operator: d then s deletes up to the word you pick.
+-- Flash also extends f/t/F/T: they search past the current line.
+local flash = require('flash')
+flash.setup()
+map({ 'n', 'x', 'o' }, 's', function()
+  flash.jump({ search = { mode = function(str) return '\\<' .. str end } })
+end, { desc = 'Jump to word' })
+
 -- Treesitter: install parsers (compiled in the background, already-installed
 -- ones are skipped), then use them for highlighting, indentation and folds.
 require('nvim-treesitter').install({
   'bash', 'go', 'gomod', 'gosum', 'gowork', 'hcl', 'json', 'lua', 'luadoc',
-  'markdown', 'markdown_inline', 'query', 'rust', 'terraform', 'toml', 'vim',
-  'vimdoc', 'yaml',
+  'markdown', 'markdown_inline', 'python', 'query', 'rust', 'terraform', 'toml',
+  'vim', 'vimdoc', 'yaml',
 })
 vim.api.nvim_create_autocmd('FileType', {
   group = group,
@@ -207,6 +223,14 @@ wk.setup()
 wk.add({
   { '<leader>s', group = 'search' },
   { '<leader>h', group = 'git hunk', mode = { 'n', 'x' } },
+  { 'gr', group = 'LSP', mode = { 'n', 'x' } }, -- Neovim's built-in grn, gra, grr, gri, grt
+  { '<leader><leader>', desc = 'Open buffers' },
+  { '<leader>/', desc = 'Search current buffer' },
+  { '<leader>f', desc = 'Format buffer' },
+  { '<leader>o', desc = 'Open file explorer' },
+  { '<leader>q', desc = 'Quit' },
+  { '<leader>w', desc = 'Save' },
+  { '<leader>r', desc = 'Restart' },
 })
 
 --------------------------------------------------------------------------------
@@ -231,7 +255,9 @@ vim.lsp.config('lua_ls', {
   settings = { Lua = {} },
 })
 
-vim.lsp.enable({ 'lua_ls', 'gopls', 'rust_analyzer', 'terraformls' })
+-- Python: ty (types, completion, navigation; picks up the project's .venv)
+-- plus ruff (linting, formatting, organize imports via code action).
+vim.lsp.enable({ 'lua_ls', 'gopls', 'rust_analyzer', 'terraformls', 'ty', 'ruff' })
 
 vim.diagnostic.config({
   virtual_text = { current_line = true }, -- message at the end of the cursor line only
