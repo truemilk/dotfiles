@@ -35,18 +35,20 @@ setopt interactive_comments
 
 export CLICOLOR=1
 
-alias l="lsd"
-alias la="lsd -A"
-alias ll="lsd -Alg"
-alias lt="lsd --tree"
+if (( $+commands[lsd] )); then
+    alias l="lsd"
+    alias la="lsd -A"
+    alias ll="lsd -Alg"
+    alias lt="lsd --tree"
+fi
 
 alias -g CP="| pbcopy"
-alias -g RG="| rg"
+(( $+commands[rg] )) && alias -g RG="| rg"
 
 alias ...='cd ../..'
 
-alias y=yazi
-alias g=lazygit
+(( $+commands[yazi] )) && alias y=yazi
+(( $+commands[lazygit] )) && alias g=lazygit
 
 if (( $+commands[nvim] )); then
     export EDITOR=nvim
@@ -56,7 +58,7 @@ fi
 
 alias e=$EDITOR
 
-alias zreload="echo 'Reloading zsh...' && exec zsh"
+alias zreload='zsh -n ~/.zshrc && echo "Reloading zsh..." && exec zsh'
 alias zshrc="$EDITOR ~/.zshrc && zreload"
 
 bindkey -e
@@ -77,10 +79,6 @@ if [[ -d "$HOME/.zextras" ]]; then
         fpath=("$HOME/.zextras/functions" $fpath)
         autoload -Uz "$HOME/.zextras/functions"/*(N:t)
     fi
-    for _zextra in "$HOME"/.zextras/*.zsh(N); do
-        source "$_zextra"
-    done
-    unset _zextra
 fi
 
 autoload -Uz compinit
@@ -94,25 +92,46 @@ autoload -Uz compinit
     fi
 }
 
+# Sourced after compinit so these files can use compdef
+for _zextra in "$HOME"/.zextras/*.zsh(N); do
+    source "$_zextra"
+done
+unset _zextra
+
 if (( $+commands[fzf] )); then
     eval "$(fzf --zsh)"
     export FZF_DEFAULT_OPTS="--height 40% --layout reverse --border=rounded --no-separator --info inline --preview-window down"
     export FZF_CTRL_R_OPTS="--with-nth 2.. --bind 'alt-t:change-with-nth(1..|2..)'"
-    export FZF_CTRL_T_OPTS="--preview '[[ -d {} ]] && lsd --tree --depth=2 --color=always {} || bat --color=always --style=numbers --line-range=:200 {}'"
-    export FZF_ALT_C_OPTS="--preview 'lsd --tree --depth=2 --color=always {}'"
+    if (( $+commands[lsd] && $+commands[bat] )); then
+        export FZF_CTRL_T_OPTS="--preview '[[ -d {} ]] && lsd --tree --depth=2 --color=always {} || bat --color=always --style=numbers --line-range=:200 {}'"
+    fi
+    if (( $+commands[lsd] )); then
+        export FZF_ALT_C_OPTS="--preview 'lsd --tree --depth=2 --color=always {}'"
+    fi
     if (( $+commands[fd] )); then
         export FZF_DEFAULT_COMMAND="fd --exclude /Library . $HOME"
         export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
         export FZF_ALT_C_COMMAND="fd -t d --exclude /Library . $HOME"
     fi
+
+    # Pick a git worktree with fzf and cd into it
+    worktree-select() {
+        local dir
+        dir=$(git worktree list | fzf --height 40% --reverse \
+            --query "$*" --select-1 --exit-0 \
+            --preview 'git -C {1} log --oneline -10 --color=always' \
+            | awk '{print $1}')
+        [[ -n "$dir" ]] && cd "$dir"
+    }
 fi
 
 if (( $+commands[zoxide] )); then
     eval "$(zoxide init zsh)"
 fi
 
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
 zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
+zstyle ':completion:*:descriptions' format '[%d]'
 
 if (( $+commands[starship] )); then
     eval "$(starship init zsh)"
