@@ -133,6 +133,140 @@ zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
 zstyle ':completion:*:descriptions' format '[%d]'
 
-if (( $+commands[starship] )); then
-    eval "$(starship init zsh)"
-fi
+# Native prompt: directory, git and AWS, in the style of the old starship config.
+#
+# Everything dynamic goes through psvar (%1v..%6v). zsh prints those literally, so a branch
+# named '$(cmd)' or '%F{red}' cannot run code or restyle the prompt. Do not enable
+# PROMPT_SUBST or splice these values into PROMPT directly.
+
+zmodload -F zsh/stat b:zstat
+autoload -Uz add-zsh-hook
+
+typeset -g _prompt_aws_key= _prompt_aws_region=
+
+_prompt_git() {
+    # Prints nothing outside a repo, and only the git dir when there is no work tree
+    local -a repo=("${(@f)$(git rev-parse --absolute-git-dir --show-toplevel --show-prefix 2>/dev/null)}")
+    local gitdir=$repo[1] root=$repo[2]
+    [[ -n $gitdir ]] || return
+
+    # Directory relative to the repo, last 3 parts. A repo at $HOME keeps the plain ~ path.
+    if [[ -n $root && $root != ${HOME:A} ]]; then
+        local rel="${root:t}/$repo[3]"
+        local -a parts=(${(s:/:)rel})
+        (( $#parts > 3 )) && parts=($parts[-3,-1])
+        psvar[1]=".../${(j:/:)parts}"
+    fi
+
+    # fsmonitor is off so that a repo's own config cannot launch a program from the prompt
+    local line oid head upstream
+    integer ahead behind stashed conflicted deleted renamed modified staged untracked
+    while IFS= read -r line; do
+        case $line in
+            '# branch.oid '*)      oid=${line#\# branch.oid } ;;
+            '# branch.head '*)     head=${line#\# branch.head } ;;
+            '# branch.upstream '*) upstream=${line#\# branch.upstream } ;;
+            '# branch.ab '*)       ahead=${${line#*+}%% *} behind=${line##*-} ;;
+            '# stash '*)           stashed=${line#\# stash } ;;
+            [12]' '*)              # "1 XY ..." or "2 XY ...": X is the index, Y the work tree
+                [[ $line[1] == 2 ]] && (( renamed++ ))
+                [[ $line[3,4] == *D* ]] && (( deleted++ ))
+                [[ $line[3] == [MA] ]] && (( staged++ ))
+                [[ $line[4] == [MA] ]] && (( modified++ )) ;;
+            'u '*)                 (( conflicted++ )) ;;
+            '? '*)                 (( untracked++ )) ;;
+        esac
+    done < <(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false status \
+        --porcelain=v2 --branch --show-stash --untracked-files=all 2>/dev/null)
+
+    # No work tree (bare repo, inside .git): git status fails, so ask for the branch alone
+    [[ -n $head ]] || head=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+
+    if [[ $head == '(detached)' ]]; then
+        head="HEAD@$oid[1,7]"
+    elif [[ -n $upstream && ${upstream#*/} != $head ]]; then
+        head+=":${upstream#*/}"
+    fi
+    psvar[2]=$head
+
+    local state= step= total=
+    if [[ -d $gitdir/rebase-apply ]]; then
+        if [[ -e $gitdir/rebase-apply/rebasing ]]; then state=REBASING
+        elif [[ -e $gitdir/rebase-apply/applying ]]; then state=AM
+        else state=AM/REBASE
+        fi
+        { read -r step < $gitdir/rebase-apply/next; read -r total < $gitdir/rebase-apply/last } 2>/dev/null
+    elif [[ -d $gitdir/rebase-merge ]]; then
+        state=REBASING
+        { read -r step < $gitdir/rebase-merge/msgnum; read -r total < $gitdir/rebase-merge/end } 2>/dev/null
+    elif [[ -e $gitdir/CHERRY_PICK_HEAD ]]; then state=CHERRY-PICKING
+    elif [[ -e $gitdir/MERGE_HEAD ]]; then state=MERGING
+    elif [[ -e $gitdir/BISECT_LOG ]]; then state=BISECTING
+    elif [[ -e $gitdir/REVERT_HEAD ]]; then state=REVERTING
+    fi
+    [[ -n $step && -n $total ]] && state+=" $step/$total"
+    psvar[3]=$state
+
+    local counts=
+    (( conflicted )) && counts+="=$conflicted"
+    (( stashed ))    && counts+="\$$stashed"
+    (( deleted ))    && counts+="✘$deleted"
+    (( renamed ))    && counts+="»$renamed"
+    (( modified ))   && counts+="!$modified"
+    (( staged ))     && counts+="+$staged"
+    (( untracked ))  && counts+="?$untracked"
+    if (( ahead && behind )); then counts+="⇕⇡$ahead⇣$behind"
+    elif (( ahead )); then counts+="⇡$ahead"
+    elif (( behind )); then counts+="⇣$behind"
+    fi
+    psvar[4]=$counts
+}
+
+_prompt_aws() {
+    local profile=$AWS_PROFILE region=${AWS_REGION:-$AWS_DEFAULT_REGION}
+
+    # Fall back to the profile's region, re-reading the config only when something changed
+    if [[ -z $region && -n $profile ]]; then
+        local config=${AWS_CONFIG_FILE:-$HOME/.aws/config}
+        local -a mtime match mbegin mend
+        zstat -A mtime +mtime -- $config 2>/dev/null
+        local key="$profile:$config:$mtime[1]"
+        if [[ $key != $_prompt_aws_key ]]; then
+            _prompt_aws_key=$key _prompt_aws_region=
+            if [[ -r $config ]]; then
+                local line section=
+                while IFS= read -r line || [[ -n $line ]]; do
+                    if [[ $line == \[*\]* ]]; then
+                        section=${${line#\[}%%\]*}
+                        section=${section#profile }
+                    elif [[ $section == "$profile" && $line =~ '^[[:space:]]*region[[:space:]]*=[[:space:]]*([^[:space:]]+)' ]]; then
+                        _prompt_aws_region=$match[1]
+                        break
+                    fi
+                done < $config
+            fi
+        fi
+        region=$_prompt_aws_region
+    fi
+
+    psvar[5]="$profile${region:+($region)}"
+}
+
+_prompt_precmd() {
+    emulate -L zsh
+    psvar=()
+    [[ -w $PWD ]] || psvar[6]=1
+    _prompt_git
+    _prompt_aws
+}
+add-zsh-hook precmd _prompt_precmd
+
+PROMPT=$'\n'                                            # blank line
+PROMPT+='%F{blue}%(1V.%1v.%(4~|.../%3~|%~))%f'          # directory
+PROMPT+='%(6V.%F{red}🔒%f.) '                           # read-only
+PROMPT+='%(2V.%F{magenta}%2v%f .)'                      # branch
+PROMPT+='%(3V.(%F{yellow}%3v%f%) .)'                    # rebase, merge, ...
+PROMPT+='%(4V.%F{red}[%4v]%f .)'                        # status counts
+PROMPT+='%(5V.%F{yellow}%5v%f .)'                       # AWS profile(region)
+PROMPT+=$'\n''%B%(?.%F{green}.%F{red})❯%f%b '           # green or red by exit code
+PROMPT2='%F{8}∙%f '
