@@ -17,6 +17,10 @@ args = ["--langserver"]
 environment = { AWS_EC2_METADATA_DISABLED = "true" }
 
 [[language]]
+name = "python"
+formatter = { command = "ruff", args = ["format", "--stdin-filename", "%{buffer_name}", "-"] }
+
+[[language]]
 name = "go"
 language-servers = ["gopls"]
 formatter = { command = "goimports" }
@@ -44,11 +48,11 @@ inlayHints.lifetimeElisionHints.enable = "skip_trivial"
 
 [[language]]
 name = "json"
-formatter = { command = 'prettier', args = ["--parser", "json"] }
+formatter = { command = 'prettier', args = ["--parser", "json", "--stdin-filepath", "%{buffer_name}"] }
 
 [[language]]
 name = "yaml"
-formatter = { command = 'prettier', args = ["--parser", "yaml"] }
+formatter = { command = 'prettier', args = ["--parser", "yaml", "--stdin-filepath", "%{buffer_name}"] }
 
 [[language]]
 name = "markdown"
@@ -58,6 +62,8 @@ formatter = { command = 'prettier', args = [
   "markdown",
   "--prose-wrap",
   "never",
+  "--stdin-filepath",
+  "%{buffer_name}",
 ] }
 
 [language-server.yaml-language-server.config.yaml]

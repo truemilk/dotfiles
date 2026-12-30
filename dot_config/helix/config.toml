@@ -1,6 +1,7 @@
 theme = "carbonfox"
 
 [editor]
+auto-format = false
 line-number = "relative"
 color-modes = true
 cursorline = true
@@ -13,13 +14,6 @@ end-of-line-diagnostics = "hint"
 text-width = 100
 completion-replace = true
 continue-comments = false
-default-yank-register = "+"
-trim-trailing-whitespace = true
-trim-final-newlines = true
-
-[editor.auto-save]
-focus-lost = true
-after-delay.enable = true
 
 [editor.indent-guides]
 render = true
